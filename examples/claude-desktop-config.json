@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "ollama": {
+      "command": "/absolute/path/to/ollama-mcp/bin/ollama-mcp"
+    }
+  }
+}

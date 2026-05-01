@@ -1,0 +1,185 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/jasondillingham/ollama-mcp/internal/ollama"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func (s *Server) registerListModels() {
+	type Input struct {
+		Host string `json:"host,omitempty" jsonschema:"Configured host alias to query (defaults to the host marked default in config)"`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name:        "list_models",
+			Description: "List models installed on an Ollama host. Returns name, size, family, and quantization for each. Cheap call.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			c := ollama.NewClient(url)
+			models, err := c.ListModels(ctx)
+			if err != nil {
+				return errResult(fmt.Sprintf("ollama list_models failed: %v", err)), nil, nil
+			}
+			data, _ := json.MarshalIndent(map[string]any{
+				"host":   url,
+				"count":  len(models),
+				"models": models,
+			}, "", "  ")
+			return textResult(string(data)), nil, nil
+		},
+	)
+}
+
+func (s *Server) registerRunningModels() {
+	type Input struct {
+		Host string `json:"host,omitempty" jsonschema:"Configured host alias to query (defaults to the host marked default in config)"`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name:        "running_models",
+			Description: "List models currently loaded in VRAM on an Ollama host. Returns size_vram (bytes), context_length, and expires_at. Use this to answer 'is model X hot or cold?'",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			c := ollama.NewClient(url)
+			models, err := c.RunningModels(ctx)
+			if err != nil {
+				return errResult(fmt.Sprintf("ollama running_models failed: %v", err)), nil, nil
+			}
+			data, _ := json.MarshalIndent(map[string]any{
+				"host":   url,
+				"count":  len(models),
+				"models": models,
+			}, "", "  ")
+			return textResult(string(data)), nil, nil
+		},
+	)
+}
+
+func (s *Server) registerModelInfo() {
+	type Input struct {
+		Host  string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Model string `json:"model" jsonschema:"Model name — e.g. gemma4:26b (required)"`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name:        "model_info",
+			Description: "Show detailed metadata for a model on an Ollama host: parameters, template, system prompt, license, quantization, family.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if in.Model == "" {
+				return errResult("model is required"), nil, nil
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			c := ollama.NewClient(url)
+			info, err := c.ShowModel(ctx, in.Model)
+			if err != nil {
+				return errResult(fmt.Sprintf("ollama model_info failed: %v", err)), nil, nil
+			}
+			data, _ := json.MarshalIndent(info, "", "  ")
+			return textResult(string(data)), nil, nil
+		},
+	)
+}
+
+func (s *Server) registerPullModel() {
+	type Input struct {
+		Host  string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Model string `json:"model" jsonschema:"Model name to pull — e.g. llama3.1:8b (required)"`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name: "pull_model",
+			Description: "Download a model onto an Ollama host. WARNING: long-running — large models can take 5-15 minutes. " +
+				"This call blocks until the pull completes; some MCP clients may have request timeouts.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if in.Model == "" {
+				return errResult("model is required"), nil, nil
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			c := ollama.NewClient(url)
+			status, err := c.PullModel(ctx, in.Model)
+			if err != nil {
+				return errResult(fmt.Sprintf("ollama pull failed: %v", err)), nil, nil
+			}
+			return textResult(fmt.Sprintf("pulled %s on %s — status: %s", in.Model, url, status)), nil, nil
+		},
+	)
+}
+
+func (s *Server) registerUnloadModel() {
+	type Input struct {
+		Host  string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Model string `json:"model" jsonschema:"Model name to evict from VRAM — e.g. gemma4:26b (required)"`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name: "unload_model",
+			Description: "Evict a model from VRAM without deleting it from disk. Useful when you need to swap models on a single-GPU host. " +
+				"Implementation: calls /api/generate with keep_alive=0.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if in.Model == "" {
+				return errResult("model is required"), nil, nil
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			c := ollama.NewClient(url)
+			if err := c.UnloadModel(ctx, in.Model); err != nil {
+				return errResult(fmt.Sprintf("ollama unload failed: %v", err)), nil, nil
+			}
+			return textResult(fmt.Sprintf("unloaded %s on %s", in.Model, url)), nil, nil
+		},
+	)
+}
+
+func (s *Server) registerDeleteModel() {
+	type Input struct {
+		Host    string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Model   string `json:"model" jsonschema:"Model name to permanently delete — e.g. llama2:7b (required)"`
+		Confirm bool   `json:"confirm" jsonschema:"Must be true. Required because this is destructive."`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name:        "delete_model",
+			Description: "Permanently delete a model from disk on an Ollama host. DESTRUCTIVE — frees disk space but you'll need to re-pull the model to use it again. Requires confirm=true to execute.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if in.Model == "" {
+				return errResult("model is required"), nil, nil
+			}
+			if !in.Confirm {
+				return errResult("delete_model requires confirm=true — this is destructive"), nil, nil
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			c := ollama.NewClient(url)
+			if err := c.DeleteModel(ctx, in.Model); err != nil {
+				return errResult(fmt.Sprintf("ollama delete failed: %v", err)), nil, nil
+			}
+			return textResult(fmt.Sprintf("deleted %s from %s", in.Model, url)), nil, nil
+		},
+	)
+}

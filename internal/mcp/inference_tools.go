@@ -1,0 +1,160 @@
+package mcp
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/jasondillingham/ollama-mcp/internal/ollama"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func (s *Server) registerGenerate() {
+	type Input struct {
+		Host        string  `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Model       string  `json:"model,omitempty" jsonschema:"Model to use — defaults to server's default_text_model config"`
+		Prompt      string  `json:"prompt" jsonschema:"The prompt to send to the model (required)"`
+		System      string  `json:"system,omitempty" jsonschema:"Optional system prompt to set persona/instructions"`
+		Temperature float64 `json:"temperature,omitempty" jsonschema:"Sampling temperature, 0.0-2.0. Default model-dependent (typically 0.8)."`
+		MaxTokens   int     `json:"max_tokens,omitempty" jsonschema:"Maximum tokens to generate. Default model-dependent."`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name: "generate",
+			Description: "Run a one-shot text completion against an Ollama model. Use this for quick prompts when you don't need a multi-turn conversation. " +
+				"Returns the model's response as text. Blocks until complete (no streaming).",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if in.Prompt == "" {
+				return errResult("prompt is required"), nil, nil
+			}
+			model := in.Model
+			if model == "" {
+				model = s.config.DefaultTextModel
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+
+			opts := map[string]interface{}{}
+			if in.Temperature > 0 {
+				opts["temperature"] = in.Temperature
+			}
+			if in.MaxTokens > 0 {
+				opts["num_predict"] = in.MaxTokens
+			}
+
+			gr := &ollama.GenerateRequest{
+				Model:  model,
+				Prompt: in.Prompt,
+				System: in.System,
+			}
+			if len(opts) > 0 {
+				gr.Options = opts
+			}
+
+			c := ollama.NewClient(url)
+			resp, err := c.Generate(ctx, gr)
+			if err != nil {
+				return errResult(fmt.Sprintf("ollama generate failed: %v", err)), nil, nil
+			}
+			return textResult(resp.Response), nil, nil
+		},
+	)
+}
+
+func (s *Server) registerVision() {
+	type Input struct {
+		Host        string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Model       string `json:"model,omitempty" jsonschema:"Vision-capable model to use — defaults to server's default_vision_model config"`
+		Prompt      string `json:"prompt" jsonschema:"Question or instruction about the image (required)"`
+		ImagePath   string `json:"image_path,omitempty" jsonschema:"Absolute path to image file on the server's filesystem"`
+		ImageBase64 string `json:"image_base64,omitempty" jsonschema:"Pre-encoded base64 image data (use this OR image_path, not both)"`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name: "vision",
+			Description: "Run multimodal generation: pass an image and a prompt, get back a text response. Requires a vision-capable model " +
+				"(e.g. gemma4:26b, llama3.2-vision, qwen2.5-vl). Provide either image_path (server reads + encodes) or image_base64.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if in.Prompt == "" {
+				return errResult("prompt is required"), nil, nil
+			}
+			if in.ImagePath == "" && in.ImageBase64 == "" {
+				return errResult("either image_path or image_base64 is required"), nil, nil
+			}
+			model := in.Model
+			if model == "" {
+				model = s.config.DefaultVisionModel
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+
+			imgB64 := in.ImageBase64
+			if imgB64 == "" {
+				data, err := os.ReadFile(in.ImagePath)
+				if err != nil {
+					return errResult(fmt.Sprintf("read image: %v", err)), nil, nil
+				}
+				imgB64 = base64.StdEncoding.EncodeToString(data)
+			}
+			imgB64 = strings.TrimSpace(imgB64)
+
+			c := ollama.NewClient(url)
+			resp, err := c.Generate(ctx, &ollama.GenerateRequest{
+				Model:  model,
+				Prompt: in.Prompt,
+				Images: []string{imgB64},
+			})
+			if err != nil {
+				return errResult(fmt.Sprintf("ollama vision failed: %v", err)), nil, nil
+			}
+			return textResult(resp.Response), nil, nil
+		},
+	)
+}
+
+func (s *Server) registerEmbed() {
+	type Input struct {
+		Host  string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Model string `json:"model,omitempty" jsonschema:"Embedding model — defaults to server's default_embed_model config"`
+		Text  string `json:"text" jsonschema:"Text to embed (required)"`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name:        "embed",
+			Description: "Generate a vector embedding for a piece of text. Returns the dimension and the float vector. Useful for building local RAG systems.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if in.Text == "" {
+				return errResult("text is required"), nil, nil
+			}
+			model := in.Model
+			if model == "" {
+				model = s.config.DefaultEmbedModel
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			c := ollama.NewClient(url)
+			vec, err := c.Embeddings(ctx, model, in.Text)
+			if err != nil {
+				return errResult(fmt.Sprintf("ollama embed failed: %v", err)), nil, nil
+			}
+			// First 8 floats as a preview; the full vector follows
+			preview := vec
+			if len(preview) > 8 {
+				preview = preview[:8]
+			}
+			return textResult(fmt.Sprintf("dimension: %d\npreview: %v\nfull length: %d floats",
+				len(vec), preview, len(vec))), nil, nil
+		},
+	)
+}

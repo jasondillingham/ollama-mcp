@@ -1,0 +1,21 @@
+# Example config for ollama-mcp.
+# Drop this at ~/.config/ollama-mcp/config.yaml.
+#
+# Each host needs a unique alias. The host marked `default: true` is used when a
+# tool call omits the `host` argument. If no host is marked default, the first
+# one wins.
+
+hosts:
+  local:
+    url: http://localhost:11434
+    default: true
+  # Add more hosts as you have them — for example:
+  # workstation:
+  #   url: http://192.168.1.50:11434
+  # gpu-rig:
+  #   url: http://10.0.0.20:11434
+
+# Defaults used when a tool call omits the model argument.
+default_text_model: llama3.1:8b
+default_vision_model: llama3.2-vision:11b
+default_embed_model: mxbai-embed-large
