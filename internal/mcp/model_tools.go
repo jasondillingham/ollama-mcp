@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/jasondillingham/ollama-mcp/internal/ollama"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -69,13 +70,14 @@ func (s *Server) registerRunningModels() {
 
 func (s *Server) registerModelInfo() {
 	type Input struct {
-		Host  string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
-		Model string `json:"model" jsonschema:"Model name — e.g. gemma4:26b (required)"`
+		Host           string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Model          string `json:"model" jsonschema:"Model name — e.g. gemma4:26b (required)"`
+		IncludeLicense bool   `json:"include_license,omitempty" jsonschema:"Include the full license text. Default false — Ollama duplicates the license into both license and modelfile fields, often adding 20KB+ of noise."`
 	}
 	mcp.AddTool(s.mcpServer,
 		&mcp.Tool{
 			Name:        "model_info",
-			Description: "Show detailed metadata for a model on an Ollama host: parameters, template, system prompt, license, quantization, family.",
+			Description: "Show detailed metadata for a model on an Ollama host: parameters, template, system prompt, quantization, family. License text is omitted by default (set include_license=true to include).",
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
 			if in.Model == "" {
@@ -88,12 +90,38 @@ func (s *Server) registerModelInfo() {
 			c := ollama.NewClient(url)
 			info, err := c.ShowModel(ctx, in.Model)
 			if err != nil {
+				if hint, ok := modelNotFoundHint(err, in.Model); ok {
+					return errResult(hint), nil, nil
+				}
 				return errResult(fmt.Sprintf("ollama model_info failed: %v", err)), nil, nil
+			}
+			if !in.IncludeLicense {
+				info.License = ""
+				info.Modelfile = stripLicenseFromModelfile(info.Modelfile)
 			}
 			data, _ := json.MarshalIndent(info, "", "  ")
 			return textResult(string(data)), nil, nil
 		},
 	)
+}
+
+// stripLicenseFromModelfile replaces a multi-line `LICENSE """..."""` block in
+// an Ollama Modelfile with a one-line placeholder. Ollama duplicates the full
+// license text inside the Modelfile string, which can be 20KB+ of noise on
+// every model_info call.
+func stripLicenseFromModelfile(mf string) string {
+	const tag = `LICENSE """`
+	start := strings.Index(mf, tag)
+	if start < 0 {
+		return mf
+	}
+	rest := mf[start+len(tag):]
+	end := strings.Index(rest, `"""`)
+	if end < 0 {
+		return mf
+	}
+	after := mf[start+len(tag)+end+len(`"""`):]
+	return mf[:start] + `LICENSE "[truncated — pass include_license=true for full text]"` + after
 }
 
 func (s *Server) registerPullModel() {

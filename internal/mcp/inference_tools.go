@@ -59,6 +59,9 @@ func (s *Server) registerGenerate() {
 			c := ollama.NewClient(url)
 			resp, err := c.Generate(ctx, gr)
 			if err != nil {
+				if hint, ok := modelNotFoundHint(err, model); ok {
+					return errResult(hint), nil, nil
+				}
 				return errResult(fmt.Sprintf("ollama generate failed: %v", err)), nil, nil
 			}
 			if resp.Response == "" {
@@ -116,6 +119,9 @@ func (s *Server) registerVision() {
 				Images: []string{imgB64},
 			})
 			if err != nil {
+				if hint, ok := modelNotFoundHint(err, model); ok {
+					return errResult(hint), nil, nil
+				}
 				return errResult(fmt.Sprintf("ollama vision failed: %v", err)), nil, nil
 			}
 			if resp.Response == "" {
@@ -124,6 +130,18 @@ func (s *Server) registerVision() {
 			return textResult(resp.Response), nil, nil
 		},
 	)
+}
+
+// modelNotFoundHint detects Ollama's "model not found" 404 and returns an
+// actionable error pointing at pull_model. Returns ("", false) if the error
+// doesn't match.
+func modelNotFoundHint(err error, model string) (string, bool) {
+	msg := err.Error()
+	if strings.Contains(msg, "404") && strings.Contains(msg, "not found") {
+		return fmt.Sprintf("model %q not found on the host. Run `pull_model model=%s` to install it, or pass a different `model` arg. (Original: %v)",
+			model, model, err), true
+	}
+	return "", false
 }
 
 // emptyResponseHint formats an actionable error when Ollama returns an empty
@@ -170,6 +188,9 @@ func (s *Server) registerEmbed() {
 			c := ollama.NewClient(url)
 			vec, err := c.Embeddings(ctx, model, in.Text)
 			if err != nil {
+				if hint, ok := modelNotFoundHint(err, model); ok {
+					return errResult(hint), nil, nil
+				}
 				return errResult(fmt.Sprintf("ollama embed failed: %v", err)), nil, nil
 			}
 			// First 8 floats as a preview; the full vector follows
