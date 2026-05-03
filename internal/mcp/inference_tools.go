@@ -361,6 +361,78 @@ func (s *Server) registerBenchmark() {
 	)
 }
 
+func (s *Server) registerCompareModels() {
+	type Input struct {
+		Host      string   `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Models    []string `json:"models" jsonschema:"List of model names to compare. 2-4 models is the sweet spot — too many and the response gets unwieldy. (required)"`
+		Prompt    string   `json:"prompt" jsonschema:"The prompt to send to each model (required)"`
+		MaxTokens int      `json:"max_tokens,omitempty" jsonschema:"Token cap per model. Default 400 — keeps each response readable while staying meaningful."`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name: "compare_models",
+			Description: "Run the same prompt against multiple models on the same host and return their responses " +
+				"side-by-side. Useful for picking a model — see how llama3.1:8b vs gemma4:26b vs qwen2.5:14b answer " +
+				"the same question. Each model is pre-checked against the availability cache; missing models surface " +
+				"a pull_model hint without aborting the rest of the comparison. Models run sequentially since a " +
+				"single GPU host can only have one loaded at a time.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if strings.TrimSpace(in.Prompt) == "" {
+				return errResult("prompt is required and cannot be blank"), nil, nil
+			}
+			if len(in.Models) == 0 {
+				return errResult("models is required and must list at least one model"), nil, nil
+			}
+			if len(in.Models) > 4 {
+				return errResult(fmt.Sprintf("compare_models is capped at 4 models (got %d) to keep total runtime reasonable on a single GPU host", len(in.Models))), nil, nil
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			maxTokens := in.MaxTokens
+			if maxTokens == 0 {
+				maxTokens = 400
+			}
+
+			c := ollama.NewClient(url)
+			var sb strings.Builder
+			sb.WriteString(fmt.Sprintf("# Model Comparison on %s\n\n", url))
+			sb.WriteString(fmt.Sprintf("**Prompt**: %s\n\n", in.Prompt))
+
+			for _, model := range in.Models {
+				sb.WriteString(fmt.Sprintf("---\n\n## %s\n\n", model))
+				if err := s.modelCache.hasModel(ctx, url, model); err != nil {
+					sb.WriteString(fmt.Sprintf("(skipped — %s)\n\n", err.Error()))
+					continue
+				}
+				gr := &ollama.GenerateRequest{
+					Model:   model,
+					Prompt:  in.Prompt,
+					Options: map[string]interface{}{"num_predict": maxTokens},
+				}
+				resp, err := c.Generate(ctx, gr)
+				if err != nil {
+					sb.WriteString(fmt.Sprintf("(error — %v)\n\n", err))
+					continue
+				}
+				if resp.Response == "" {
+					sb.WriteString(fmt.Sprintf("(empty response — %s)\n\n", emptyResponseHint(resp, maxTokens, "max_tokens")))
+					continue
+				}
+				sb.WriteString(resp.Response)
+				if !strings.HasSuffix(resp.Response, "\n") {
+					sb.WriteString("\n")
+				}
+				sb.WriteString(fmt.Sprintf("\n_(%d tokens, %.1fs)_\n\n", resp.EvalCount, float64(resp.EvalDuration)/1e9))
+			}
+
+			return textResult(sb.String()), nil, nil
+		},
+	)
+}
+
 func (s *Server) registerEmbed() {
 	type Input struct {
 		Host  string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
