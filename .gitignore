@@ -5,3 +5,9 @@ bin/
 .idea/
 .vscode/
 *.swp
+
+# Local config — drop a real config.yaml at the repo root for testing without committing it.
+# The canonical location is ~/.config/ollama-mcp/config.yaml; the example lives at examples/config.yaml.
+/config.yaml
+/config.local.yaml
+*.local.yaml

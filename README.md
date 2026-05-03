@@ -1,5 +1,7 @@
 # ollama-mcp
 
+[![build](https://github.com/jasondillingham/ollama-mcp/actions/workflows/build.yml/badge.svg)](https://github.com/jasondillingham/ollama-mcp/actions/workflows/build.yml)
+
 An MCP server that lets Claude (or any MCP-compatible client) manage and call your local [Ollama](https://ollama.com/) hosts.
 
 Multi-host aware. Read what's installed. See what's loaded in VRAM. Pull, unload, delete. Run text generation, vision generation, or embeddings — all without leaving the conversation.
