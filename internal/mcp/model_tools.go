@@ -148,6 +148,7 @@ func (s *Server) registerPullModel() {
 			if err != nil {
 				return errResult(fmt.Sprintf("ollama pull failed: %v", err)), nil, nil
 			}
+			s.modelCache.invalidate(url)
 			return textResult(fmt.Sprintf("pulled %s on %s — status: %s", in.Model, url, status)), nil, nil
 		},
 	)
@@ -207,6 +208,7 @@ func (s *Server) registerDeleteModel() {
 			if err := c.DeleteModel(ctx, in.Model); err != nil {
 				return errResult(fmt.Sprintf("ollama delete failed: %v", err)), nil, nil
 			}
+			s.modelCache.invalidate(url)
 			return textResult(fmt.Sprintf("deleted %s from %s", in.Model, url)), nil, nil
 		},
 	)

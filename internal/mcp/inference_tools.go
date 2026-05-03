@@ -56,6 +56,9 @@ func (s *Server) registerGenerate() {
 				gr.Options = opts
 			}
 
+			if err := s.modelCache.hasModel(ctx, url, model); err != nil {
+				return errResult(err.Error()), nil, nil
+			}
 			c := ollama.NewClient(url)
 			resp, err := c.Generate(ctx, gr)
 			if err != nil {
@@ -120,6 +123,9 @@ func (s *Server) registerVision() {
 			}
 			imgB64 = strings.TrimSpace(imgB64)
 
+			if err := s.modelCache.hasModel(ctx, url, model); err != nil {
+				return errResult(err.Error()), nil, nil
+			}
 			c := ollama.NewClient(url)
 			resp, err := c.Generate(ctx, &ollama.GenerateRequest{
 				Model:  model,
@@ -197,6 +203,9 @@ func (s *Server) registerEmbed() {
 			}
 			url, err := s.config.ResolveHost(in.Host)
 			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			if err := s.modelCache.hasModel(ctx, url, model); err != nil {
 				return errResult(err.Error()), nil, nil
 			}
 			c := ollama.NewClient(url)

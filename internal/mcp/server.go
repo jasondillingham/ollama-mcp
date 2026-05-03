@@ -8,12 +8,13 @@ import (
 )
 
 type Server struct {
-	mcpServer *mcp.Server
-	config    *config.Config
+	mcpServer  *mcp.Server
+	config     *config.Config
+	modelCache *modelCache
 }
 
 func NewServer(cfg *config.Config) *Server {
-	s := &Server{config: cfg}
+	s := &Server{config: cfg, modelCache: newModelCache()}
 	s.mcpServer = mcp.NewServer(
 		&mcp.Implementation{
 			Name:    "ollama-mcp",
