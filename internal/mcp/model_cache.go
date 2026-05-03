@@ -24,8 +24,23 @@ type modelCache struct {
 }
 
 type modelCacheEntry struct {
-	models    map[string]struct{}
-	fetchedAt time.Time
+	models       map[string]struct{}
+	visionModels map[string]struct{} // subset that's vision-capable (clip family)
+	fetchedAt    time.Time
+}
+
+// isVisionFamily reports whether the model's family list includes a known
+// vision-marker family. clip is the standard marker for multimodal Ollama
+// models (llava, llama3.2-vision, gemma4 with vision, qwen2-vl, etc).
+// mllama is llama3.2-vision specifically. We accept either.
+func isVisionFamily(families []string) bool {
+	for _, f := range families {
+		switch f {
+		case "clip", "mllama":
+			return true
+		}
+	}
+	return false
 }
 
 func newModelCache() *modelCache {
@@ -53,11 +68,19 @@ func (c *modelCache) hasModel(ctx context.Context, hostURL, model string) error 
 			return fmt.Errorf("model availability check failed (list_models on %s): %w", hostURL, err)
 		}
 		fresh := make(map[string]struct{}, len(models))
+		freshVision := make(map[string]struct{})
 		for _, m := range models {
 			fresh[m.Name] = struct{}{}
+			if isVisionFamily(m.Details.Families) {
+				freshVision[m.Name] = struct{}{}
+			}
 		}
 		c.mu.Lock()
-		c.entries[hostURL] = &modelCacheEntry{models: fresh, fetchedAt: time.Now()}
+		c.entries[hostURL] = &modelCacheEntry{
+			models:       fresh,
+			visionModels: freshVision,
+			fetchedAt:    time.Now(),
+		}
 		entry = c.entries[hostURL]
 		c.mu.Unlock()
 	}
@@ -68,6 +91,30 @@ check:
 	}
 	return fmt.Errorf("model %q not installed on %s. Run `pull_model model=%s` to install it, or pass a different `model` arg.",
 		model, hostURL, model)
+}
+
+// isVisionModel reports whether the named model is vision-capable based on
+// the families list returned by /api/tags. Returns (false, error) if the
+// cache can't be populated AND the requested model isn't already cached
+// — i.e. we'd have to lie either way. Returns (true, nil) confidently when
+// the model is in the visionModels set.
+//
+// If the model isn't even installed, returns the same kind of "model not
+// found" error hasModel produces, so the caller can surface a single error
+// to the user instead of stacking two.
+func (c *modelCache) isVisionModel(ctx context.Context, hostURL, model string) (bool, error) {
+	if err := c.hasModel(ctx, hostURL, model); err != nil {
+		return false, err
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	entry, ok := c.entries[hostURL]
+	if !ok {
+		// hasModel just populated the cache — should be impossible.
+		return false, fmt.Errorf("model availability cache miss after populate (host=%s)", hostURL)
+	}
+	_, isVision := entry.visionModels[model]
+	return isVision, nil
 }
 
 // invalidate drops the cached entry for a host — call after pull_model or

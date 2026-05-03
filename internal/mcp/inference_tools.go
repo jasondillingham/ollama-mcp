@@ -209,8 +209,13 @@ func (s *Server) registerVision() {
 			}
 			imgB64 = strings.TrimSpace(imgB64)
 
-			if err := s.modelCache.hasModel(ctx, url, model); err != nil {
+			isVision, err := s.modelCache.isVisionModel(ctx, url, model)
+			if err != nil {
 				return errResult(err.Error()), nil, nil
+			}
+			if !isVision {
+				return errResult(fmt.Sprintf("model %q is not vision-capable on %s. Vision-capable models advertise the 'clip' or 'mllama' family — try llava, llama3.2-vision, minicpm-v, moondream, or gemma4 (which includes vision). Pass `model=<vision-model>`, or check `list_models` for what's installed.",
+					model, url)), nil, nil
 			}
 			c := ollama.NewClient(url)
 			resp, err := c.Generate(ctx, &ollama.GenerateRequest{
