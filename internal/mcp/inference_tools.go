@@ -61,6 +61,9 @@ func (s *Server) registerGenerate() {
 			if err != nil {
 				return errResult(fmt.Sprintf("ollama generate failed: %v", err)), nil, nil
 			}
+			if resp.Response == "" {
+				return errResult(emptyResponseHint(resp, in.MaxTokens, "max_tokens")), nil, nil
+			}
 			return textResult(resp.Response), nil, nil
 		},
 	)
@@ -115,9 +118,30 @@ func (s *Server) registerVision() {
 			if err != nil {
 				return errResult(fmt.Sprintf("ollama vision failed: %v", err)), nil, nil
 			}
+			if resp.Response == "" {
+				return errResult(emptyResponseHint(resp, 0, "")), nil, nil
+			}
 			return textResult(resp.Response), nil, nil
 		},
 	)
+}
+
+// emptyResponseHint formats an actionable error when Ollama returns an empty
+// response. Most common cause: the model is a "thinking" model (gemma4:26b,
+// some qwen variants) that consumes num_predict tokens on internal reasoning
+// before producing visible output. When the user-set cap is hit mid-thought,
+// `response` comes back empty with done_reason="length".
+func emptyResponseHint(resp *ollama.GenerateResponse, cap int, capField string) string {
+	base := fmt.Sprintf("ollama returned an empty response (model=%s, done_reason=%q, eval_count=%d)",
+		resp.Model, resp.DoneReason, resp.EvalCount)
+	if resp.DoneReason == "length" {
+		if cap > 0 && capField != "" {
+			return base + fmt.Sprintf(". The model exhausted its %d-token budget before producing visible output — likely a thinking/reasoning model. Try omitting %s, or raise it well above the model's typical reasoning length (e.g. 2000+).",
+				cap, capField)
+		}
+		return base + ". The model hit its token budget before producing visible output — try a longer max-tokens value, or omit the cap to use the model default."
+	}
+	return base + ". The model returned no text — try a different prompt, model, or check the Ollama server logs."
 }
 
 func (s *Server) registerEmbed() {

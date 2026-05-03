@@ -60,6 +60,7 @@ type GenerateResponse struct {
 	Model              string `json:"model"`
 	Response           string `json:"response"`
 	Done               bool   `json:"done"`
+	DoneReason         string `json:"done_reason,omitempty"`
 	TotalDuration      int64  `json:"total_duration,omitempty"`
 	PromptEvalCount    int    `json:"prompt_eval_count,omitempty"`
 	PromptEvalDuration int64  `json:"prompt_eval_duration,omitempty"`
