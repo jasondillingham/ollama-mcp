@@ -36,6 +36,7 @@ func (s *Server) registerTools() {
 	s.registerListModels()
 	s.registerRunningModels()
 	s.registerModelInfo()
+	s.registerModelDiskUsage()
 	s.registerPullModel()
 	s.registerUnloadModel()
 	s.registerSwapModel()
