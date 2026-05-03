@@ -74,6 +74,20 @@ func Load(path string) (*Config, error) {
 		cfg.DefaultEmbedModel = env
 	}
 
+	// Validate default-host invariant: ResolveHost picks non-deterministically
+	// (Go map iteration order) when multiple hosts are marked default=true,
+	// so reject the config at load rather than letting tool calls land on
+	// surprising hosts.
+	var defaults []string
+	for alias, h := range cfg.Hosts {
+		if h.Default {
+			defaults = append(defaults, alias)
+		}
+	}
+	if len(defaults) > 1 {
+		return nil, fmt.Errorf("multiple hosts marked default=true (%v); only one default is allowed", defaults)
+	}
+
 	return cfg, nil
 }
 

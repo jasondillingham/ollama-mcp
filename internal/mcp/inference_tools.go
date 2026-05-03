@@ -178,6 +178,9 @@ func (s *Server) registerVision() {
 			if in.ImagePath == "" && in.ImageBase64 == "" {
 				return errResult("either image_path or image_base64 is required"), nil, nil
 			}
+			if in.ImagePath != "" && in.ImageBase64 != "" {
+				return errResult("specify either image_path or image_base64, not both — picking silently would mask which input the model actually sees"), nil, nil
+			}
 			model := in.Model
 			if model == "" {
 				model = s.config.DefaultVisionModelFor(in.Host)
