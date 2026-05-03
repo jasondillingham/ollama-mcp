@@ -1,0 +1,24 @@
+version: 2
+
+updates:
+  # Go module dependencies — weekly on Mondays so the PRs land at the start
+  # of the week and don't pile up across long stretches without commits.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - go
+
+  # GitHub Actions workflow dependencies — keep setup-go, checkout, etc.
+  # current. Less frequent because they change slowly and matter less.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels:
+      - dependencies
+      - github-actions
