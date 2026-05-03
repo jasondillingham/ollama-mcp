@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"time"
 )
 
@@ -208,14 +207,3 @@ func (c *Client) Embeddings(ctx context.Context, model, prompt string) ([]float6
 	return out.Embedding, nil
 }
 
-// SafeURL strips trailing slashes and validates the URL parses.
-func SafeURL(raw string) (string, error) {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "", err
-	}
-	if u.Scheme == "" || u.Host == "" {
-		return "", fmt.Errorf("invalid URL: %s", raw)
-	}
-	return u.Scheme + "://" + u.Host, nil
-}

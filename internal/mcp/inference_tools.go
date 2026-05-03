@@ -298,12 +298,18 @@ func (s *Server) registerEmbed() {
 				}
 				return errResult(fmt.Sprintf("ollama embed failed: %v", err)), nil, nil
 			}
-			// First 8 floats as a preview; the full vector follows
-			preview := vec
-			if len(preview) > 8 {
-				preview = preview[:8]
+			// Render a fixed-precision preview so the output is visually
+			// stable across calls; the raw vector is in the full length.
+			previewLen := 8
+			if previewLen > len(vec) {
+				previewLen = len(vec)
 			}
-			return textResult(fmt.Sprintf("dimension: %d\npreview: %v\nfull length: %d floats",
+			parts := make([]string, previewLen)
+			for i := 0; i < previewLen; i++ {
+				parts[i] = fmt.Sprintf("%+.4f", vec[i])
+			}
+			preview := "[" + strings.Join(parts, ", ") + "]"
+			return textResult(fmt.Sprintf("dimension: %d\npreview: %s\nfull length: %d floats",
 				len(vec), preview, len(vec))), nil, nil
 		},
 	)
