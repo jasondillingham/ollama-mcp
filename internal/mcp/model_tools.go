@@ -135,6 +135,71 @@ func stripLicenseFromModelfile(mf string) string {
 	return mf[:start] + `LICENSE "[truncated — pass include_license=true for full text]"` + after
 }
 
+func (s *Server) registerModelDiskUsage() {
+	type Input struct {
+		Host string `json:"host,omitempty" jsonschema:"Configured host alias to query (defaults to the host marked default in config)"`
+	}
+	type familyEntry struct {
+		Family   string  `json:"family"`
+		Count    int     `json:"count"`
+		BytesGB  float64 `json:"bytes_gb"`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name: "model_disk_usage",
+			Description: "Total bytes occupied by all installed models on a host, plus a per-family breakdown. " +
+				"Useful for answering 'how much disk are my models using?' or 'do I have room to pull a 70B?' " +
+				"Cheaper than running list_models and summing manually.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			c := ollama.NewClient(url)
+			models, err := c.ListModels(ctx)
+			if err != nil {
+				return errResult(fmt.Sprintf("ollama list_models failed: %v", err)), nil, nil
+			}
+
+			var totalBytes int64
+			byFamily := map[string]*familyEntry{}
+			for _, m := range models {
+				totalBytes += m.Size
+				fam := m.Details.Family
+				if fam == "" {
+					fam = "(unknown)"
+				}
+				if entry, ok := byFamily[fam]; ok {
+					entry.Count++
+					entry.BytesGB += float64(m.Size) / (1024 * 1024 * 1024)
+				} else {
+					byFamily[fam] = &familyEntry{
+						Family:  fam,
+						Count:   1,
+						BytesGB: float64(m.Size) / (1024 * 1024 * 1024),
+					}
+				}
+			}
+
+			families := make([]familyEntry, 0, len(byFamily))
+			for _, e := range byFamily {
+				families = append(families, *e)
+			}
+
+			out := map[string]any{
+				"host":              url,
+				"model_count":       len(models),
+				"total_bytes":       totalBytes,
+				"total_gb":          float64(totalBytes) / (1024 * 1024 * 1024),
+				"families":          families,
+			}
+			data, _ := json.MarshalIndent(out, "", "  ")
+			return textResult(string(data)), nil, nil
+		},
+	)
+}
+
 func (s *Server) registerPullModel() {
 	type Input struct {
 		Host  string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
