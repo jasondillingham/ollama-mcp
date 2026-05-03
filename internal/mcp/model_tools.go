@@ -46,7 +46,7 @@ func (s *Server) registerRunningModels() {
 	mcp.AddTool(s.mcpServer,
 		&mcp.Tool{
 			Name:        "running_models",
-			Description: "List models currently loaded in VRAM on an Ollama host. Returns size_vram (bytes), context_length, and expires_at. Use this to answer 'is model X hot or cold?'",
+			Description: "List models currently loaded in VRAM on an Ollama host. Returns each model's size_vram, context_length, expires_at — plus a vram_total_gb sum across all loaded models, and a friendly note when nothing's loaded.",
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
 			url, err := s.config.ResolveHost(in.Host)
@@ -58,11 +58,22 @@ func (s *Server) registerRunningModels() {
 			if err != nil {
 				return errResult(fmt.Sprintf("ollama running_models failed: %v", err)), nil, nil
 			}
-			data, _ := json.MarshalIndent(map[string]any{
-				"host":   url,
-				"count":  len(models),
-				"models": models,
-			}, "", "  ")
+
+			var totalVRAM int64
+			for _, m := range models {
+				totalVRAM += m.SizeVRAM
+			}
+			out := map[string]any{
+				"host":          url,
+				"count":         len(models),
+				"models":        models,
+				"vram_total_gb": float64(totalVRAM) / (1024 * 1024 * 1024),
+			}
+			if len(models) == 0 {
+				out["note"] = "No models in VRAM. Call generate, chat, vision, or swap to load one. " +
+					"Models stay resident under Ollama's default keep_alive (5m) after their last call."
+			}
+			data, _ := json.MarshalIndent(out, "", "  ")
 			return textResult(string(data)), nil, nil
 		},
 	)
