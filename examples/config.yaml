@@ -14,8 +14,13 @@ hosts:
   #   url: http://192.168.1.50:11434
   # gpu-rig:
   #   url: http://10.0.0.20:11434
+  #   # Per-host model defaults override the global ones below.
+  #   # Useful when one box has a 70B model and another only has 7B.
+  #   default_text_model: llama3.1:70b
+  #   default_vision_model: llama3.2-vision:90b
 
-# Defaults used when a tool call omits the model argument.
+# Global defaults — used when a tool call omits the model argument and the
+# resolved host has no per-host override.
 default_text_model: llama3.1:8b
 default_vision_model: llama3.2-vision:11b
 default_embed_model: mxbai-embed-large

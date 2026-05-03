@@ -11,6 +11,15 @@ import (
 type Host struct {
 	URL     string `yaml:"url"`
 	Default bool   `yaml:"default,omitempty"`
+	// Per-host default-model overrides. When set, these win over the
+	// global default_*_model entries for tool calls targeting this host
+	// (or for tool calls with no explicit host that resolve to this one
+	// via the default flag). Useful when one host has a 70B model and
+	// another only has 7B — each host can have a sensible default that
+	// fits its hardware.
+	DefaultTextModel   string `yaml:"default_text_model,omitempty"`
+	DefaultVisionModel string `yaml:"default_vision_model,omitempty"`
+	DefaultEmbedModel  string `yaml:"default_embed_model,omitempty"`
 }
 
 type Config struct {
@@ -95,4 +104,50 @@ func (c *Config) HostAliases() []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// findHost resolves an alias to a Host. Empty alias picks the default-flagged
+// host; if no host has default=true, the first one wins. Mirrors ResolveHost's
+// fallback semantics so the per-host default-model overrides apply consistently.
+func (c *Config) findHost(alias string) (Host, bool) {
+	if alias != "" {
+		h, ok := c.Hosts[alias]
+		return h, ok
+	}
+	for _, h := range c.Hosts {
+		if h.Default {
+			return h, true
+		}
+	}
+	for _, h := range c.Hosts {
+		return h, true
+	}
+	return Host{}, false
+}
+
+// DefaultTextModelFor returns the per-host text-model default if the named
+// host has one set, otherwise the global DefaultTextModel.
+func (c *Config) DefaultTextModelFor(alias string) string {
+	if h, ok := c.findHost(alias); ok && h.DefaultTextModel != "" {
+		return h.DefaultTextModel
+	}
+	return c.DefaultTextModel
+}
+
+// DefaultVisionModelFor returns the per-host vision-model default if set,
+// otherwise the global DefaultVisionModel.
+func (c *Config) DefaultVisionModelFor(alias string) string {
+	if h, ok := c.findHost(alias); ok && h.DefaultVisionModel != "" {
+		return h.DefaultVisionModel
+	}
+	return c.DefaultVisionModel
+}
+
+// DefaultEmbedModelFor returns the per-host embed-model default if set,
+// otherwise the global DefaultEmbedModel.
+func (c *Config) DefaultEmbedModelFor(alias string) string {
+	if h, ok := c.findHost(alias); ok && h.DefaultEmbedModel != "" {
+		return h.DefaultEmbedModel
+	}
+	return c.DefaultEmbedModel
 }

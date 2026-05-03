@@ -32,7 +32,7 @@ func (s *Server) registerGenerate() {
 			}
 			model := in.Model
 			if model == "" {
-				model = s.config.DefaultTextModel
+				model = s.config.DefaultTextModelFor(in.Host)
 			}
 			url, err := s.config.ResolveHost(in.Host)
 			if err != nil {
@@ -100,7 +100,7 @@ func (s *Server) registerChat() {
 			}
 			model := in.Model
 			if model == "" {
-				model = s.config.DefaultTextModel
+				model = s.config.DefaultTextModelFor(in.Host)
 			}
 			url, err := s.config.ResolveHost(in.Host)
 			if err != nil {
@@ -180,7 +180,7 @@ func (s *Server) registerVision() {
 			}
 			model := in.Model
 			if model == "" {
-				model = s.config.DefaultVisionModel
+				model = s.config.DefaultVisionModelFor(in.Host)
 			}
 			url, err := s.config.ResolveHost(in.Host)
 			if err != nil {
@@ -281,7 +281,7 @@ func (s *Server) registerEmbed() {
 			}
 			model := in.Model
 			if model == "" {
-				model = s.config.DefaultEmbedModel
+				model = s.config.DefaultEmbedModelFor(in.Host)
 			}
 			url, err := s.config.ResolveHost(in.Host)
 			if err != nil {
