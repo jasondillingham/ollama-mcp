@@ -47,6 +47,7 @@ func (s *Server) registerTools() {
 	s.registerVision()
 	s.registerEmbed()
 	s.registerBenchmark()
+	s.registerCompareModels()
 	// Meta
 	s.registerHosts()
 }
