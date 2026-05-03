@@ -39,6 +39,7 @@ func (s *Server) registerTools() {
 	s.registerPullModel()
 	s.registerUnloadModel()
 	s.registerSwapModel()
+	s.registerCopyModel()
 	s.registerDeleteModel()
 	// Inference
 	s.registerGenerate()

@@ -162,6 +162,15 @@ func (c *Client) DeleteModel(ctx context.Context, name string) error {
 	return c.delete(ctx, "/api/delete", map[string]string{"name": name})
 }
 
+// CopyModel — /api/copy. Duplicates source as destination on the same host.
+// Useful for prompt-tuned variants: copy gemma4:26b → gemma4:26b-architect
+// then alter the copy via Modelfile. Ollama silently overwrites if the
+// destination already exists.
+func (c *Client) CopyModel(ctx context.Context, source, destination string) error {
+	in := map[string]string{"source": source, "destination": destination}
+	return c.post(ctx, "/api/copy", in, nil)
+}
+
 // UnloadModel — Ollama trick: POST /api/generate with empty prompt + keep_alive=0.
 func (c *Client) UnloadModel(ctx context.Context, name string) error {
 	in := GenerateRequest{Model: name, KeepAlive: 0, Stream: false}

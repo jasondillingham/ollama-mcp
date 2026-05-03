@@ -243,6 +243,45 @@ func (s *Server) registerSwapModel() {
 	)
 }
 
+func (s *Server) registerCopyModel() {
+	type Input struct {
+		Host        string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Source      string `json:"source" jsonschema:"Existing model to copy from — e.g. gemma4:26b (required)"`
+		Destination string `json:"destination" jsonschema:"New model name to create — e.g. gemma4:26b-architect (required). Note: silently overwrites if it already exists."`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name: "copy_model",
+			Description: "Duplicate a model under a new name on the same host. Useful for spinning up prompt-tuned variants — copy the base model, then alter the copy's Modelfile (system prompt, parameters) without touching the original. " +
+				"Ollama silently overwrites if the destination already exists; check list_models first if you don't want to clobber anything.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if in.Source == "" {
+				return errResult("source is required"), nil, nil
+			}
+			if in.Destination == "" {
+				return errResult("destination is required"), nil, nil
+			}
+			if in.Source == in.Destination {
+				return errResult("source and destination are the same — nothing to copy"), nil, nil
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			if err := s.modelCache.hasModel(ctx, url, in.Source); err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			c := ollama.NewClient(url)
+			if err := c.CopyModel(ctx, in.Source, in.Destination); err != nil {
+				return errResult(fmt.Sprintf("ollama copy failed: %v", err)), nil, nil
+			}
+			s.modelCache.invalidate(url)
+			return textResult(fmt.Sprintf("copied %s → %s on %s", in.Source, in.Destination, url)), nil, nil
+		},
+	)
+}
+
 func (s *Server) registerDeleteModel() {
 	type Input struct {
 		Host    string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
