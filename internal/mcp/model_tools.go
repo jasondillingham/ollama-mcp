@@ -182,6 +182,67 @@ func (s *Server) registerUnloadModel() {
 	)
 }
 
+func (s *Server) registerSwapModel() {
+	type Input struct {
+		Host string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		From string `json:"from" jsonschema:"Model to evict from VRAM (required)"`
+		To   string `json:"to" jsonschema:"Model to load into VRAM in its place (required)"`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name: "swap",
+			Description: "Convenience tool for single-GPU hosts: evict the `from` model from VRAM and warm-load the `to` model in one round-trip. " +
+				"Equivalent to calling unload_model followed by a tiny generate, but as a single tool call so Claude doesn't have to remember the sequence. " +
+				"Pre-checks that `to` is installed; surfaces a pull_model hint if not.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if in.From == "" {
+				return errResult("from is required"), nil, nil
+			}
+			if in.To == "" {
+				return errResult("to is required"), nil, nil
+			}
+			if in.From == in.To {
+				return errResult("from and to are the same model — nothing to swap"), nil, nil
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			if err := s.modelCache.hasModel(ctx, url, in.To); err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+
+			c := ollama.NewClient(url)
+			// Eviction failures are non-fatal: the from model may already be
+			// cold, in which case there's nothing to evict and we still want
+			// to load the new one.
+			unloadErr := c.UnloadModel(ctx, in.From)
+
+			// Warm-load: a 1-token generate is the lightest way to make Ollama
+			// load the model into VRAM and keep it resident under the default
+			// keep_alive. The actual response body is irrelevant.
+			warmReq := &ollama.GenerateRequest{
+				Model:   in.To,
+				Prompt:  " ",
+				Options: map[string]interface{}{"num_predict": 1},
+			}
+			if _, err := c.Generate(ctx, warmReq); err != nil {
+				if hint, ok := modelNotFoundHint(err, in.To); ok {
+					return errResult(hint), nil, nil
+				}
+				return errResult(fmt.Sprintf("warm-load of %s failed: %v", in.To, err)), nil, nil
+			}
+
+			msg := fmt.Sprintf("swapped %s → %s on %s", in.From, in.To, url)
+			if unloadErr != nil {
+				msg += fmt.Sprintf(" (note: %s was not loaded; warm-loaded %s anyway)", in.From, in.To)
+			}
+			return textResult(msg), nil, nil
+		},
+	)
+}
+
 func (s *Server) registerDeleteModel() {
 	type Input struct {
 		Host    string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
