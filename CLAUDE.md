@@ -31,40 +31,9 @@ Speaks JSON-RPC on stdin/stdout. No HTTP listener.
 
 Stdout is reserved for MCP JSON-RPC. **Never** write logs or debug prints to stdout. All logging goes to stderr.
 
-## Pre-public checklist
+## Status
 
-The repo is currently **private** at `github.com/jasondillingham/ollama-mcp`. Before flipping it public:
-
-### Required
-
-- [ ] **Verify defaults are LAN-neutral.** The example `config.yaml` should not reference any of your private IPs. Default to `localhost`. The README and example files should never name internal hostnames.
-- [ ] **Test the install flow on a fresh clone.** `git clone` to /tmp, `make build`, point a Claude config at it, exercise each tool against a real Ollama instance.
-- [ ] **Pick safe default model names.** The example config currently lists `llama3.1:8b`, `llama3.2-vision:11b`, `mxbai-embed-large` — these are all open-weight, easy-to-pull defaults. Don't ship with `gemma4:26b` defaults — that's a 16GB pull.
-- [ ] **Confirm the LICENSE is correct** (MIT, copyright 2026 Jason Dillingham).
-- [ ] **Re-read README.** Especially the "Security notes" section — make sure the framing is honest about what protections exist (none, beyond the schema gates) and what doesn't (no auth on Ollama itself).
-
-### Strongly recommended
-
-- [ ] **Add a `.github/workflows/build.yml`** GitHub Action — `go build ./...` on push.
-- [ ] **Sample blueprints not applicable here.** But consider an asciinema cast of "list_models on a multi-host setup" — shows the multi-host story.
-- [ ] **Add tests for the Ollama client** — at minimum, table-driven tests against a mocked HTTP server. The tool handlers are thin enough to skip, but the client deserves coverage.
-- [ ] **Document `pull_model` timeout behavior.** Current default `http.Client.Timeout` is 30 minutes. That's enough for most pulls, but a 70B model on a slow connection could exceed it. Mention this in the README.
-
-### Nice to have
-
-- [ ] **Streaming generate**. Currently `generate` and `vision` buffer the entire response before returning. Streaming over MCP is more involved (server-sent events via the SDK) but better UX for long completions. Probably v0.2.
-- [ ] **A `chat` tool** that wraps `/api/chat` with a multi-turn message array. Right now you can simulate it with `generate` + concatenation, but a proper tool is cleaner.
-- [ ] **A `swap` convenience tool** that combines `unload_model` (current model) + a primer call to load a new one. Single round-trip from Claude's perspective.
-- [ ] **Per-host `default_text_model` overrides.** Useful when one host has small models and another has big ones.
-
-### Flip-it-public command
-
-```bash
-gh repo edit jasondillingham/ollama-mcp --visibility public --accept-visibility-change-consequences
-git tag v0.1.0
-git push --tags
-gh release create v0.1.0 --generate-notes
-```
+Public at `github.com/jasondillingham/ollama-mcp`.
 
 ## Security model
 
