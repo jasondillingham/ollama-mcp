@@ -1,0 +1,15 @@
+{
+  "model": "gemma4:latest",
+  "created_at": "2026-05-03T13:35:00Z",
+  "message": {
+    "role": "assistant",
+    "content": "Use unbuffered channels when you need strict synchronization between sender and receiver."
+  },
+  "done": true,
+  "done_reason": "stop",
+  "total_duration": 2500000000,
+  "prompt_eval_count": 87,
+  "prompt_eval_duration": 250000000,
+  "eval_count": 22,
+  "eval_duration": 2000000000
+}

@@ -1,0 +1,46 @@
+{
+  "models": [
+    {
+      "name": "gemma4:26b",
+      "model": "gemma4:26b",
+      "size": 17987581215,
+      "digest": "5571076f3d70050487b26b341705799e0ab29b808164f90d20d4cf84f699d251",
+      "modified_at": "2026-04-15T11:57:09.584500581-05:00",
+      "details": {
+        "format": "gguf",
+        "family": "gemma4",
+        "families": ["gemma4"],
+        "parameter_size": "25.8B",
+        "quantization_level": "Q4_K_M"
+      }
+    },
+    {
+      "name": "llava:7b",
+      "model": "llava:7b",
+      "size": 4733363377,
+      "digest": "8dd30f6b0cb19f555f2c7a7ebda861449ea2cc76bf1f44e262931f45fc81d081",
+      "modified_at": "2026-04-25T13:06:10.885241167-05:00",
+      "details": {
+        "format": "gguf",
+        "family": "llama",
+        "families": ["llama", "clip"],
+        "parameter_size": "7B",
+        "quantization_level": "Q4_0"
+      }
+    },
+    {
+      "name": "mxbai-embed-large:latest",
+      "model": "mxbai-embed-large:latest",
+      "size": 669615493,
+      "digest": "468836162da7eaa9d9e9e9b1f02ee1b9a0c2ad5e4f17dc8b03f3d89e3b8d5c2a",
+      "modified_at": "2026-04-10T08:15:00Z",
+      "details": {
+        "format": "gguf",
+        "family": "bert",
+        "families": ["bert"],
+        "parameter_size": "335M",
+        "quantization_level": "F16"
+      }
+    }
+  ]
+}

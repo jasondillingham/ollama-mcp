@@ -1,0 +1,20 @@
+{
+  "models": [
+    {
+      "name": "gemma4:26b",
+      "model": "gemma4:26b",
+      "size": 19927546368,
+      "digest": "5571076f3d70050487b26b341705799e0ab29b808164f90d20d4cf84f699d251",
+      "details": {
+        "format": "gguf",
+        "family": "gemma4",
+        "families": ["gemma4"],
+        "parameter_size": "25.8B",
+        "quantization_level": "Q4_K_M"
+      },
+      "expires_at": "2026-05-03T07:23:52.076577932-05:00",
+      "size_vram": 11773665280,
+      "context_length": 4096
+    }
+  ]
+}

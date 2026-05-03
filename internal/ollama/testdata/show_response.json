@@ -1,0 +1,20 @@
+{
+  "license": "Apache License Version 2.0\n\nLicensed under the Apache License...",
+  "modelfile": "FROM /usr/share/ollama/.ollama/models/blobs/sha256-abc\nTEMPLATE {{ .Prompt }}\nPARAMETER temperature 1\n",
+  "parameters": "temperature 1\ntop_k 64\ntop_p 0.95",
+  "template": "{{ .Prompt }}",
+  "details": {
+    "format": "gguf",
+    "family": "gemma4",
+    "families": ["gemma4"],
+    "parameter_size": "25.8B",
+    "quantization_level": "Q4_K_M"
+  },
+  "model_info": {
+    "general.architecture": "gemma4",
+    "general.parameter_count": 25805936462,
+    "gemma4.context_length": 262144,
+    "gemma4.embedding_length": 2816,
+    "gemma4.block_count": 30
+  }
+}
