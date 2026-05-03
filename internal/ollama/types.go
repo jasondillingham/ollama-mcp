@@ -68,6 +68,34 @@ type GenerateResponse struct {
 	EvalDuration       int64  `json:"eval_duration,omitempty"`
 }
 
+// ChatMessage is one turn in a chat conversation.
+type ChatMessage struct {
+	Role    string   `json:"role"`              // "system", "user", "assistant"
+	Content string   `json:"content"`
+	Images  []string `json:"images,omitempty"` // base64-encoded images attached to this turn
+}
+
+// ChatRequest is the shape sent to /api/chat.
+type ChatRequest struct {
+	Model    string                 `json:"model"`
+	Messages []ChatMessage          `json:"messages"`
+	Stream   bool                   `json:"stream"`
+	Options  map[string]interface{} `json:"options,omitempty"`
+}
+
+// ChatResponse is the (non-streaming) reply from /api/chat.
+type ChatResponse struct {
+	Model              string      `json:"model"`
+	Message            ChatMessage `json:"message"`
+	Done               bool        `json:"done"`
+	DoneReason         string      `json:"done_reason,omitempty"`
+	TotalDuration      int64       `json:"total_duration,omitempty"`
+	PromptEvalCount    int         `json:"prompt_eval_count,omitempty"`
+	PromptEvalDuration int64       `json:"prompt_eval_duration,omitempty"`
+	EvalCount          int         `json:"eval_count,omitempty"`
+	EvalDuration       int64       `json:"eval_duration,omitempty"`
+}
+
 // EmbeddingsRequest is the shape sent to /api/embeddings.
 type EmbeddingsRequest struct {
 	Model  string `json:"model"`

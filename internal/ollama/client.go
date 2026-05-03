@@ -178,6 +178,17 @@ func (c *Client) Generate(ctx context.Context, req *GenerateRequest) (*GenerateR
 	return &out, nil
 }
 
+// Chat — /api/chat. Multi-turn conversation; messages array carries the
+// full history (caller manages state). Non-streaming.
+func (c *Client) Chat(ctx context.Context, req *ChatRequest) (*ChatResponse, error) {
+	req.Stream = false
+	var out ChatResponse
+	if err := c.post(ctx, "/api/chat", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // Embeddings — /api/embeddings
 func (c *Client) Embeddings(ctx context.Context, model, prompt string) ([]float64, error) {
 	in := EmbeddingsRequest{Model: model, Prompt: prompt}

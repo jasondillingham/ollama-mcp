@@ -75,6 +75,88 @@ func (s *Server) registerGenerate() {
 	)
 }
 
+func (s *Server) registerChat() {
+	type Message struct {
+		Role    string `json:"role" jsonschema:"Role of the speaker — 'system', 'user', or 'assistant' (required)"`
+		Content string `json:"content" jsonschema:"Message content (required)"`
+	}
+	type Input struct {
+		Host        string    `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Model       string    `json:"model,omitempty" jsonschema:"Model to use — defaults to server's default_text_model config"`
+		Messages    []Message `json:"messages" jsonschema:"Ordered conversation history. Caller manages state across turns. Last message is typically role=user. (required, non-empty)"`
+		Temperature float64   `json:"temperature,omitempty" jsonschema:"Sampling temperature, 0.0-2.0. Default model-dependent (typically 0.8)."`
+		MaxTokens   int       `json:"max_tokens,omitempty" jsonschema:"Maximum tokens to generate in the assistant reply. Default model-dependent."`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name: "chat",
+			Description: "Multi-turn chat against an Ollama model. Pass an array of role/content messages; " +
+				"returns the assistant's next reply. Caller manages history (server is stateless). " +
+				"Use this instead of `generate` when you have prior conversation turns or need explicit role separation.",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			if len(in.Messages) == 0 {
+				return errResult("messages is required and must be non-empty"), nil, nil
+			}
+			model := in.Model
+			if model == "" {
+				model = s.config.DefaultTextModel
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			if err := s.modelCache.hasModel(ctx, url, model); err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+
+			msgs := make([]ollama.ChatMessage, 0, len(in.Messages))
+			for i, m := range in.Messages {
+				if m.Role != "system" && m.Role != "user" && m.Role != "assistant" {
+					return errResult(fmt.Sprintf("messages[%d].role must be 'system', 'user', or 'assistant' (got %q)", i, m.Role)), nil, nil
+				}
+				if m.Content == "" {
+					return errResult(fmt.Sprintf("messages[%d].content is empty", i)), nil, nil
+				}
+				msgs = append(msgs, ollama.ChatMessage{Role: m.Role, Content: m.Content})
+			}
+
+			opts := map[string]interface{}{}
+			if in.Temperature > 0 {
+				opts["temperature"] = in.Temperature
+			}
+			if in.MaxTokens > 0 {
+				opts["num_predict"] = in.MaxTokens
+			}
+
+			creq := &ollama.ChatRequest{Model: model, Messages: msgs}
+			if len(opts) > 0 {
+				creq.Options = opts
+			}
+
+			c := ollama.NewClient(url)
+			resp, err := c.Chat(ctx, creq)
+			if err != nil {
+				if hint, ok := modelNotFoundHint(err, model); ok {
+					return errResult(hint), nil, nil
+				}
+				return errResult(fmt.Sprintf("ollama chat failed: %v", err)), nil, nil
+			}
+			if resp.Message.Content == "" {
+				// Reuse the same hint shape as generate — a thinking model that
+				// burnt its budget on reasoning gives the same symptom here.
+				stub := &ollama.GenerateResponse{
+					Model:      resp.Model,
+					DoneReason: resp.DoneReason,
+					EvalCount:  resp.EvalCount,
+				}
+				return errResult(emptyResponseHint(stub, in.MaxTokens, "max_tokens")), nil, nil
+			}
+			return textResult(resp.Message.Content), nil, nil
+		},
+	)
+}
+
 func (s *Server) registerVision() {
 	type Input struct {
 		Host        string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`

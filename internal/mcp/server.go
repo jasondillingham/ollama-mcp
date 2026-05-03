@@ -41,6 +41,7 @@ func (s *Server) registerTools() {
 	s.registerDeleteModel()
 	// Inference
 	s.registerGenerate()
+	s.registerChat()
 	s.registerVision()
 	s.registerEmbed()
 	// Meta
