@@ -163,6 +163,7 @@ func (s *Server) registerUnloadModel() {
 		&mcp.Tool{
 			Name: "unload_model",
 			Description: "Evict a model from VRAM without deleting it from disk. Useful when you need to swap models on a single-GPU host. " +
+				"Reports whether the model was actually loaded — calling unload on a cold model returns a 'was not loaded' message rather than false success. " +
 				"Implementation: calls /api/generate with keep_alive=0.",
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
@@ -174,10 +175,29 @@ func (s *Server) registerUnloadModel() {
 				return errResult(err.Error()), nil, nil
 			}
 			c := ollama.NewClient(url)
+
+			// Check whether the model is actually in VRAM before evicting.
+			// The keep_alive=0 trick succeeds even if the model wasn't loaded,
+			// which used to give us a misleading "unloaded X" message. Now we
+			// look first and report the truth.
+			wasLoaded := false
+			if running, err := c.RunningModels(ctx); err == nil {
+				for _, m := range running {
+					if m.Name == in.Model {
+						wasLoaded = true
+						break
+					}
+				}
+			}
+
 			if err := c.UnloadModel(ctx, in.Model); err != nil {
 				return errResult(fmt.Sprintf("ollama unload failed: %v", err)), nil, nil
 			}
-			return textResult(fmt.Sprintf("unloaded %s on %s", in.Model, url)), nil, nil
+
+			if wasLoaded {
+				return textResult(fmt.Sprintf("unloaded %s from %s", in.Model, url)), nil, nil
+			}
+			return textResult(fmt.Sprintf("model %s was not loaded on %s — nothing to evict", in.Model, url)), nil, nil
 		},
 	)
 }
