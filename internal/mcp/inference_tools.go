@@ -104,6 +104,14 @@ func (s *Server) registerVision() {
 
 			imgB64 := in.ImageBase64
 			if imgB64 == "" {
+				info, err := os.Stat(in.ImagePath)
+				if err != nil {
+					return errResult(fmt.Sprintf("stat image: %v", err)), nil, nil
+				}
+				if info.Size() > maxVisionImageBytes {
+					return errResult(fmt.Sprintf("image too large: %d bytes (max %d). Resize or downsample before passing.",
+						info.Size(), maxVisionImageBytes)), nil, nil
+				}
 				data, err := os.ReadFile(in.ImagePath)
 				if err != nil {
 					return errResult(fmt.Sprintf("read image: %v", err)), nil, nil
@@ -131,6 +139,12 @@ func (s *Server) registerVision() {
 		},
 	)
 }
+
+// maxVisionImageBytes caps the size of an image read from disk by `vision`.
+// Without this, a malicious or accidental large path would balloon the MCP
+// process's memory by ~1.33x the file size (base64 overhead). 20MB covers
+// realistic UI screenshots and photos with comfortable headroom.
+const maxVisionImageBytes = 20 * 1024 * 1024
 
 // modelNotFoundHint detects Ollama's "model not found" 404 and returns an
 // actionable error pointing at pull_model. Returns ("", false) if the error

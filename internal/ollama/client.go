@@ -145,12 +145,14 @@ func (c *Client) PullModel(ctx context.Context, name string) (string, error) {
 		Status string `json:"status"`
 		Error  string `json:"error,omitempty"`
 	}
-	_ = json.Unmarshal(respBody, &parsed)
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
+		return "", fmt.Errorf("parse pull response: %w (body: %s)", err, string(respBody))
+	}
 	if parsed.Error != "" {
 		return "", fmt.Errorf("ollama pull error: %s", parsed.Error)
 	}
 	if parsed.Status == "" {
-		return "ok", nil
+		return "completed", nil
 	}
 	return parsed.Status, nil
 }
