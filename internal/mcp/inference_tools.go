@@ -60,7 +60,7 @@ func (s *Server) registerGenerate() {
 			if err := s.modelCache.hasModel(ctx, url, model); err != nil {
 				return errResult(err.Error()), nil, nil
 			}
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			resp, err := c.Generate(ctx, gr)
 			if err != nil {
 				if hint, ok := modelNotFoundHint(err, model); ok {
@@ -135,7 +135,7 @@ func (s *Server) registerChat() {
 				creq.Options = opts
 			}
 
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			resp, err := c.Chat(ctx, creq)
 			if err != nil {
 				if hint, ok := modelNotFoundHint(err, model); ok {
@@ -217,10 +217,22 @@ func (s *Server) registerVision() {
 				if err != nil {
 					return errResult(fmt.Sprintf("read image: %v", err)), nil, nil
 				}
+				// Magic-byte check BEFORE base64-encoding + shipping to the
+				// Ollama host. Without this the tool would happily read any
+				// file the MCP process can access (/etc/passwd, ~/.ssh/id_rsa,
+				// /proc/self/environ) and ship it to a potentially-remote
+				// Ollama instance — it'd land in Ollama's request logs even
+				// though the model couldn't make sense of it as an image.
+				if format, ok := detectImageFormat(data); !ok {
+					return errResult(fmt.Sprintf("file at %q is not a recognized image format (PNG/JPEG/WebP/GIF). Refusing to send arbitrary file contents to the Ollama host.",
+						in.ImagePath)), nil, nil
+				} else {
+					_ = format // detectImageFormat returns the format name for future use (e.g. logging)
+				}
 				imgB64 = base64.StdEncoding.EncodeToString(data)
 			}
 			imgB64 = strings.TrimSpace(imgB64)
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			resp, err := c.Generate(ctx, &ollama.GenerateRequest{
 				Model:  model,
 				Prompt: in.Prompt,
@@ -245,6 +257,47 @@ func (s *Server) registerVision() {
 // process's memory by ~1.33x the file size (base64 overhead). 20MB covers
 // realistic UI screenshots and photos with comfortable headroom.
 const maxVisionImageBytes = 20 * 1024 * 1024
+
+// detectImageFormat returns the format name and true if `data` begins with
+// a known image magic-byte signature. Returns ("", false) otherwise.
+//
+// Why the magic-byte gate exists: vision tool input is a filesystem path,
+// and without a content-type check the tool would happily read any file
+// the MCP process can access — SSH keys, /etc/shadow, browser profiles —
+// and base64-encode it as "image data" to ship to whatever Ollama host is
+// configured. The model would discard the bytes as un-decodable, but the
+// file content still lands in the Ollama host's request path (logs, on-
+// disk request cache, downstream proxies). Restricting to real image
+// formats closes the exfiltration shape entirely.
+//
+// Formats covered: PNG, JPEG, WebP, GIF. These are the formats Ollama
+// vision models actually accept; rare formats (BMP, TIFF) are rejected on
+// purpose since the upstream model would also reject them.
+func detectImageFormat(data []byte) (string, bool) {
+	if len(data) < 12 {
+		return "", false
+	}
+	// PNG: 89 50 4E 47 0D 0A 1A 0A
+	if len(data) >= 8 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47 &&
+		data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A {
+		return "png", true
+	}
+	// JPEG: FF D8 FF
+	if data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF {
+		return "jpeg", true
+	}
+	// GIF: "GIF87a" or "GIF89a"
+	if data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8' &&
+		(data[4] == '7' || data[4] == '9') && data[5] == 'a' {
+		return "gif", true
+	}
+	// WebP: "RIFF" .... "WEBP"
+	if data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' &&
+		data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P' {
+		return "webp", true
+	}
+	return "", false
+}
 
 // modelNotFoundHint detects Ollama's "model not found" 404 and returns an
 // actionable error pointing at pull_model. Returns ("", false) if the error
@@ -316,7 +369,7 @@ func (s *Server) registerBenchmark() {
 				Options: map[string]interface{}{"num_predict": maxTokens},
 			}
 
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			resp, err := c.Generate(ctx, gr)
 			if err != nil {
 				if hint, ok := modelNotFoundHint(err, model); ok {
@@ -399,7 +452,7 @@ func (s *Server) registerCompareModels() {
 				maxTokens = 400
 			}
 
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			var sb strings.Builder
 			sb.WriteString(fmt.Sprintf("# Model Comparison on %s\n\n", url))
 			sb.WriteString(fmt.Sprintf("**Prompt**: %s\n\n", in.Prompt))
@@ -462,7 +515,7 @@ func (s *Server) registerEmbed() {
 			if err := s.modelCache.hasModel(ctx, url, model); err != nil {
 				return errResult(err.Error()), nil, nil
 			}
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			vec, err := c.Embeddings(ctx, model, in.Text)
 			if err != nil {
 				if hint, ok := modelNotFoundHint(err, model); ok {

@@ -147,6 +147,106 @@ func TestPerHostModelOverride(t *testing.T) {
 	}
 }
 
+// TestLoadRejectsZeroDefaultsWithMultipleHosts — without an explicit
+// default flag, ResolveHost falls back to Go's non-deterministic map
+// iteration order. Tool calls would land on different hosts run-to-run.
+// The validator must catch this at config-load.
+func TestLoadRejectsZeroDefaultsWithMultipleHosts(t *testing.T) {
+	body := `hosts:
+  thor:
+    url: http://10.0.0.45:11434
+  mini:
+    url: http://10.0.0.169:11434
+`
+	_, err := Load(writeConfig(t, body))
+	if err == nil {
+		t.Fatal("expected error: 2 hosts with no default = non-deterministic")
+	}
+	if !strings.Contains(err.Error(), "default") {
+		t.Errorf("error should mention 'default': %v", err)
+	}
+}
+
+// TestLoadAllowsZeroDefaultWithSingleHost — the only-host case is
+// unambiguous; validation shouldn't fire here.
+func TestLoadAllowsZeroDefaultWithSingleHost(t *testing.T) {
+	body := `hosts:
+  thor:
+    url: http://10.0.0.45:11434
+`
+	cfg, err := Load(writeConfig(t, body))
+	if err != nil {
+		t.Fatalf("single host without default flag should be ok: %v", err)
+	}
+	if len(cfg.Hosts) != 1 {
+		t.Errorf("expected 1 host, got %d", len(cfg.Hosts))
+	}
+}
+
+// TestLoadValidatesHostURL — typo'd or non-http URLs should surface at
+// config-load with a clear message, not at first tool call.
+func TestLoadValidatesHostURL(t *testing.T) {
+	cases := []struct {
+		name string
+		url  string
+	}{
+		{"empty URL", ""},
+		{"ftp scheme", "ftp://thor:11434"},
+		{"file scheme", "file:///etc/ollama"},
+		{"missing scheme", "thor:11434"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			body := "hosts:\n  thor:\n    url: " + c.url + "\n    default: true\n"
+			_, err := Load(writeConfig(t, body))
+			if err == nil {
+				t.Errorf("expected error for URL %q", c.url)
+			}
+		})
+	}
+}
+
+// TestLoadDistinguishesMissingFromUnreadable — file missing falls
+// silently to defaults (the default-install path). File present but
+// unreadable should surface so the user knows their config wasn't
+// applied. The previous behavior silently fell through on either case.
+func TestLoadDistinguishesMissingFromUnreadable(t *testing.T) {
+	t.Run("missing falls to defaults silently", func(t *testing.T) {
+		cfg, err := Load("/definitely/not/here.yaml")
+		if err != nil {
+			t.Fatalf("missing file should not error: %v", err)
+		}
+		if len(cfg.Hosts) != 1 {
+			t.Errorf("missing config should fall to single localhost: got %d", len(cfg.Hosts))
+		}
+	})
+
+	t.Run("unreadable file surfaces", func(t *testing.T) {
+		// Create a file with mode 000 — not readable. Skip on platforms
+		// where the test process can override (root, Windows).
+		if os.Getuid() == 0 {
+			t.Skip("running as root: permissions don't apply")
+		}
+		dir := t.TempDir()
+		path := filepath.Join(dir, "config.yaml")
+		if err := os.WriteFile(path, []byte("hosts:\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(path, 0644) // so TempDir cleanup works
+
+		_, err := Load(path)
+		if err == nil {
+			t.Fatal("expected error for unreadable file (mode 000)")
+		}
+		if !strings.Contains(err.Error(), "reading config") {
+			t.Errorf("error should distinguish read failure: %v", err)
+		}
+	})
+}
+
 func TestEnvOverrides(t *testing.T) {
 	t.Setenv("OLLAMA_MCP_DEFAULT_TEXT_MODEL", "custom-text:1b")
 	t.Setenv("OLLAMA_MCP_DEFAULT_VISION_MODEL", "custom-vision:2b")

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -50,10 +51,19 @@ func Load(path string) (*Config, error) {
 
 	if path != "" {
 		data, err := os.ReadFile(path)
-		if err == nil {
+		switch {
+		case err == nil:
 			if err := yaml.Unmarshal(data, cfg); err != nil {
 				return nil, fmt.Errorf("parsing config %s: %w", path, err)
 			}
+		case os.IsNotExist(err):
+			// File missing is fine — fall through to defaults. This is the
+			// default-install path: no config means a single localhost entry.
+		default:
+			// File exists but can't be read (permissions, EIO). Surface so
+			// the user knows their config wasn't applied — the silent
+			// "fall back to defaults" was a footgun.
+			return nil, fmt.Errorf("reading config %s: %w", path, err)
 		}
 	}
 
@@ -74,10 +84,17 @@ func Load(path string) (*Config, error) {
 		cfg.DefaultEmbedModel = env
 	}
 
-	// Validate default-host invariant: ResolveHost picks non-deterministically
-	// (Go map iteration order) when multiple hosts are marked default=true,
-	// so reject the config at load rather than letting tool calls land on
-	// surprising hosts.
+	// Default-host invariants. ResolveHost falls back to Go's non-
+	// deterministic map iteration when no host is marked default, so:
+	//
+	//   - Multiple defaults: rejected (which one wins?)
+	//   - Zero defaults with multiple hosts: rejected (different host
+	//     wins on different runs depending on map iteration)
+	//   - Zero defaults with a single host: fine — the only candidate
+	//     is unambiguous
+	//
+	// Validating at load is much friendlier than tool calls landing on
+	// surprising hosts depending on Go's runtime map seed.
 	var defaults []string
 	for alias, h := range cfg.Hosts {
 		if h.Default {
@@ -87,8 +104,41 @@ func Load(path string) (*Config, error) {
 	if len(defaults) > 1 {
 		return nil, fmt.Errorf("multiple hosts marked default=true (%v); only one default is allowed", defaults)
 	}
+	if len(defaults) == 0 && len(cfg.Hosts) > 1 {
+		return nil, fmt.Errorf("no host is marked default=true and %d hosts are configured — pick one with `default: true` so tool calls without an explicit host land deterministically", len(cfg.Hosts))
+	}
+
+	// Validate every host URL is well-formed http(s). Same shape check the
+	// ollama client does at construction; doing it here too means typos
+	// surface at config-load with a clear "fix your YAML" message instead
+	// of at first tool call.
+	for alias, h := range cfg.Hosts {
+		if err := validateHostURL(h.URL); err != nil {
+			return nil, fmt.Errorf("host %q: %w", alias, err)
+		}
+	}
 
 	return cfg, nil
+}
+
+// validateHostURL checks the URL is non-empty, parseable, and http(s)
+// with a host. Mirrors ollama.validateBaseURL — kept here as well since
+// catching it at config load is friendlier than at first tool call.
+func validateHostURL(raw string) error {
+	if raw == "" {
+		return fmt.Errorf("url is empty")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("url %q: %w", raw, err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("url %q must be http or https (got %q)", raw, u.Scheme)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("url %q is missing a host", raw)
+	}
+	return nil
 }
 
 // ResolveHost returns the URL for a named host. Empty alias picks the default.

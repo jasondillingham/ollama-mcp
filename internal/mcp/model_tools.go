@@ -24,7 +24,7 @@ func (s *Server) registerListModels() {
 			if err != nil {
 				return errResult(err.Error()), nil, nil
 			}
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			models, err := c.ListModels(ctx)
 			if err != nil {
 				return errResult(fmt.Sprintf("ollama list_models failed: %v", err)), nil, nil
@@ -53,7 +53,7 @@ func (s *Server) registerRunningModels() {
 			if err != nil {
 				return errResult(err.Error()), nil, nil
 			}
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			models, err := c.RunningModels(ctx)
 			if err != nil {
 				return errResult(fmt.Sprintf("ollama running_models failed: %v", err)), nil, nil
@@ -98,7 +98,7 @@ func (s *Server) registerModelInfo() {
 			if err != nil {
 				return errResult(err.Error()), nil, nil
 			}
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			info, err := c.ShowModel(ctx, in.Model)
 			if err != nil {
 				if hint, ok := modelNotFoundHint(err, in.Model); ok {
@@ -156,7 +156,7 @@ func (s *Server) registerModelDiskUsage() {
 			if err != nil {
 				return errResult(err.Error()), nil, nil
 			}
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			models, err := c.ListModels(ctx)
 			if err != nil {
 				return errResult(fmt.Sprintf("ollama list_models failed: %v", err)), nil, nil
@@ -219,7 +219,7 @@ func (s *Server) registerPullModel() {
 			if err != nil {
 				return errResult(err.Error()), nil, nil
 			}
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			status, err := c.PullModel(ctx, in.Model)
 			if err != nil {
 				return errResult(fmt.Sprintf("ollama pull failed: %v", err)), nil, nil
@@ -250,7 +250,7 @@ func (s *Server) registerUnloadModel() {
 			if err != nil {
 				return errResult(err.Error()), nil, nil
 			}
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 
 			// Check whether the model is actually in VRAM before evicting.
 			// The keep_alive=0 trick succeeds even if the model wasn't loaded,
@@ -309,7 +309,7 @@ func (s *Server) registerSwapModel() {
 				return errResult(err.Error()), nil, nil
 			}
 
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			// Eviction failures are non-fatal: the from model may already be
 			// cold, in which case there's nothing to evict and we still want
 			// to load the new one.
@@ -368,7 +368,7 @@ func (s *Server) registerCopyModel() {
 			if err := s.modelCache.hasModel(ctx, url, in.Source); err != nil {
 				return errResult(err.Error()), nil, nil
 			}
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			if err := c.CopyModel(ctx, in.Source, in.Destination); err != nil {
 				return errResult(fmt.Sprintf("ollama copy failed: %v", err)), nil, nil
 			}
@@ -400,7 +400,7 @@ func (s *Server) registerDeleteModel() {
 			if err != nil {
 				return errResult(err.Error()), nil, nil
 			}
-			c := ollama.NewClient(url)
+			c := ollama.MustNewClient(url)
 			if err := c.DeleteModel(ctx, in.Model); err != nil {
 				return errResult(fmt.Sprintf("ollama delete failed: %v", err)), nil, nil
 			}

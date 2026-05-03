@@ -57,7 +57,7 @@ func (c *modelCache) hasModel(ctx context.Context, hostURL, model string) error 
 	c.mu.RUnlock()
 
 	if stale {
-		client := ollama.NewClient(hostURL)
+		client := ollama.MustNewClient(hostURL)
 		models, err := client.ListModels(ctx)
 		if err != nil {
 			// If we have a stale entry, fall back to it rather than failing
