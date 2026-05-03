@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -265,6 +266,94 @@ func emptyResponseHint(resp *ollama.GenerateResponse, cap int, capField string) 
 		return base + ". The model hit its token budget before producing visible output — try a longer max-tokens value, or omit the cap to use the model default."
 	}
 	return base + ". The model returned no text — try a different prompt, model, or check the Ollama server logs."
+}
+
+func (s *Server) registerBenchmark() {
+	type Input struct {
+		Host      string `json:"host,omitempty" jsonschema:"Configured host alias (defaults to default host)"`
+		Model     string `json:"model,omitempty" jsonschema:"Model to benchmark — defaults to server's default_text_model. Pass several models in successive calls to compare them on identical hardware."`
+		Prompt    string `json:"prompt,omitempty" jsonschema:"Optional benchmark prompt. Defaults to a standard 'write a Fibonacci function' prompt that produces a stable ~150 tokens. Pass your own prompt to benchmark with realistic workloads (e.g. your actual production prompt)."`
+		MaxTokens int    `json:"max_tokens,omitempty" jsonschema:"Token cap for the benchmark response. Default 200 — enough to get a stable tokens/sec reading without making each run too long."`
+	}
+	mcp.AddTool(s.mcpServer,
+		&mcp.Tool{
+			Name: "benchmark",
+			Description: "Benchmark inference speed for a model on a host. Runs a single generate call and returns timing breakdown — total duration, prompt-eval duration, response-eval duration — plus tokens/sec for both prompt eval and response generation. Useful for comparing model speed across hosts (same model on a CPU vs GPU box) or hardware configurations (24GB GPU vs 12GB).",
+		},
+		func(ctx context.Context, req *mcp.CallToolRequest, in Input) (*mcp.CallToolResult, any, error) {
+			model := in.Model
+			if model == "" {
+				model = s.config.DefaultTextModelFor(in.Host)
+			}
+			url, err := s.config.ResolveHost(in.Host)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			if err := s.modelCache.hasModel(ctx, url, model); err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+
+			prompt := in.Prompt
+			if strings.TrimSpace(prompt) == "" {
+				prompt = "Write a Python function that computes the nth Fibonacci number iteratively. Include a brief docstring."
+			}
+			maxTokens := in.MaxTokens
+			if maxTokens == 0 {
+				maxTokens = 200
+			}
+
+			gr := &ollama.GenerateRequest{
+				Model:   model,
+				Prompt:  prompt,
+				Options: map[string]interface{}{"num_predict": maxTokens},
+			}
+
+			c := ollama.NewClient(url)
+			resp, err := c.Generate(ctx, gr)
+			if err != nil {
+				if hint, ok := modelNotFoundHint(err, model); ok {
+					return errResult(hint), nil, nil
+				}
+				return errResult(fmt.Sprintf("ollama benchmark failed: %v", err)), nil, nil
+			}
+
+			// Convert nanosecond durations to milliseconds for human reading.
+			totalMS := float64(resp.TotalDuration) / 1e6
+			promptEvalMS := float64(resp.PromptEvalDuration) / 1e6
+			evalMS := float64(resp.EvalDuration) / 1e6
+
+			// Tokens per second. Guard against zero durations on tiny runs.
+			var promptTPS, respTPS float64
+			if resp.PromptEvalDuration > 0 {
+				promptTPS = float64(resp.PromptEvalCount) / (float64(resp.PromptEvalDuration) / 1e9)
+			}
+			if resp.EvalDuration > 0 {
+				respTPS = float64(resp.EvalCount) / (float64(resp.EvalDuration) / 1e9)
+			}
+
+			preview := resp.Response
+			if len(preview) > 400 {
+				preview = preview[:400] + "…"
+			}
+
+			out := map[string]any{
+				"host":                     url,
+				"model":                    model,
+				"prompt_chars":             len(prompt),
+				"prompt_tokens":            resp.PromptEvalCount,
+				"response_tokens":          resp.EvalCount,
+				"max_tokens_cap":           maxTokens,
+				"total_duration_ms":        totalMS,
+				"prompt_eval_duration_ms":  promptEvalMS,
+				"response_eval_duration_ms": evalMS,
+				"prompt_tokens_per_second":  promptTPS,
+				"response_tokens_per_second": respTPS,
+				"response_preview":         preview,
+			}
+			data, _ := json.MarshalIndent(out, "", "  ")
+			return textResult(string(data)), nil, nil
+		},
+	)
 }
 
 func (s *Server) registerEmbed() {

@@ -46,6 +46,7 @@ func (s *Server) registerTools() {
 	s.registerChat()
 	s.registerVision()
 	s.registerEmbed()
+	s.registerBenchmark()
 	// Meta
 	s.registerHosts()
 }
