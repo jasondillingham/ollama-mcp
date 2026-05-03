@@ -191,6 +191,18 @@ func (s *Server) registerVision() {
 				return errResult(err.Error()), nil, nil
 			}
 
+			// Check vision-capability BEFORE reading the file. If the model
+			// isn't multimodal, there's no point reading + base64-encoding
+			// up to 20 MB only to throw it away.
+			isVision, err := s.modelCache.isVisionModel(ctx, url, model)
+			if err != nil {
+				return errResult(err.Error()), nil, nil
+			}
+			if !isVision {
+				return errResult(fmt.Sprintf("model %q is not vision-capable on %s. Vision-capable models advertise the 'clip' or 'mllama' family — try llava, llama3.2-vision, minicpm-v, moondream, or gemma4 (which includes vision). Pass `model=<vision-model>`, or check `list_models` for what's installed.",
+					model, url)), nil, nil
+			}
+
 			imgB64 := in.ImageBase64
 			if imgB64 == "" {
 				info, err := os.Stat(in.ImagePath)
@@ -208,15 +220,6 @@ func (s *Server) registerVision() {
 				imgB64 = base64.StdEncoding.EncodeToString(data)
 			}
 			imgB64 = strings.TrimSpace(imgB64)
-
-			isVision, err := s.modelCache.isVisionModel(ctx, url, model)
-			if err != nil {
-				return errResult(err.Error()), nil, nil
-			}
-			if !isVision {
-				return errResult(fmt.Sprintf("model %q is not vision-capable on %s. Vision-capable models advertise the 'clip' or 'mllama' family — try llava, llama3.2-vision, minicpm-v, moondream, or gemma4 (which includes vision). Pass `model=<vision-model>`, or check `list_models` for what's installed.",
-					model, url)), nil, nil
-			}
 			c := ollama.NewClient(url)
 			resp, err := c.Generate(ctx, &ollama.GenerateRequest{
 				Model:  model,
@@ -467,8 +470,10 @@ func (s *Server) registerEmbed() {
 				}
 				return errResult(fmt.Sprintf("ollama embed failed: %v", err)), nil, nil
 			}
-			// Render a fixed-precision preview so the output is visually
-			// stable across calls; the raw vector is in the full length.
+			// Return the full embedding as JSON so callers can actually use
+			// it (e.g. feed into a vector store). The preview field is a
+			// human-readable sample for log inspection; the embedding field
+			// is the real payload.
 			previewLen := 8
 			if previewLen > len(vec) {
 				previewLen = len(vec)
@@ -478,8 +483,16 @@ func (s *Server) registerEmbed() {
 				parts[i] = fmt.Sprintf("%+.4f", vec[i])
 			}
 			preview := "[" + strings.Join(parts, ", ") + "]"
-			return textResult(fmt.Sprintf("dimension: %d\npreview: %s\nfull length: %d floats",
-				len(vec), preview, len(vec))), nil, nil
+
+			out := map[string]any{
+				"model":     model,
+				"host":      url,
+				"dimension": len(vec),
+				"preview":   preview,
+				"embedding": vec,
+			}
+			data, _ := json.MarshalIndent(out, "", "  ")
+			return textResult(string(data)), nil, nil
 		},
 	)
 }
